@@ -29,7 +29,7 @@ Descarga el binario del último release, **verifica su SHA-256**, empareja y dej
 Instala en `%LOCALAPPDATA%\wappy`, verifica el SHA-256 y crea la tarea programada `wappy-agent` (al iniciar sesión, con reinicio automático).
 *(El instalador de Windows aún no está probado en una máquina Windows real.)*
 
-**Requisitos**: `orca` en el PATH y acceso HTTPS a tu central. **Actualizar**: volver a ejecutar el instalador con un código nuevo.
+**Requisitos**: `claude` y el MCP de Microsoft 365 configurado (para Teams) y/o `orca` en el PATH y acceso HTTPS a tu central. **Actualizar**: volver a ejecutar el instalador con un código nuevo.
 **Desinstalar**: `systemctl --user disable --now wappy-agent; rm ~/.local/bin/wappy ~/.config/wappy/agent.json` (Windows: `Unregister-ScheduledTask wappy-agent` y borrar `%LOCALAPPDATA%\wappy`).
 
 Los binarios están en [Releases](../../releases) con `SHA256SUMS`: linux amd64/arm64, windows amd64, macOS arm64. También se puede compilar: `go build` (Go ≥ 1.22) o `./build.sh vX.Y.Z`.
@@ -60,6 +60,9 @@ Todas las rutas bajo `https://central/api/agent/`; autenticación `Authorization
 | `POST /hello` `{terminals:[{handle,title,agent,worktree,connected}]}` | inventario + latido, cada 15 s |
 | `GET /poll` → `[{id,op,handle,text?,lines?}]` | long-poll (≤25 s); `op` = `send` \| `read` |
 | `POST /result` `{id,ok,err?,text?}` | resultado de un trabajo |
+
+`op` puede ser `send`/`read` (terminales de Orca) o `claude` (`text`=prompt, `tools`=herramientas MCP, `secs`): ejecuta `claude -p` en el equipo **solo con las herramientas `mcp__*` indicadas**; Bash, escritura de ficheros y web están siempre prohibidos. Así la central puede pedir «lee mi Teams» a la máquina que tiene el MCP de Microsoft 365 sin poder ejecutar comandos en ella.
+Requiere `claude` en el PATH.
 | `POST /reply` `{dest,from?,text}` · `POST /notify` · `POST /event` | del agente hacia el dueño (usados por `wappy reply/notify/event`) |
 
 Licencia: MIT.

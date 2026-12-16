@@ -25,11 +25,13 @@ var version = "dev"
 var httpc = &http.Client{Timeout: 30 * time.Second}
 
 type job struct {
-	ID     string `json:"id"`
-	Op     string `json:"op"` // send | read
-	Handle string `json:"handle"`
-	Text   string `json:"text,omitempty"`
-	Lines  int    `json:"lines,omitempty"`
+	ID     string   `json:"id"`
+	Op     string   `json:"op"` // send | read | claude
+	Handle string   `json:"handle"`
+	Text   string   `json:"text,omitempty"`
+	Lines  int      `json:"lines,omitempty"`
+	Tools  []string `json:"tools,omitempty"`
+	Secs   int      `json:"secs,omitempty"`
 }
 type jobResult struct {
 	ID   string `json:"id"`
@@ -204,6 +206,12 @@ func run(cfg agentCfg) {
 					}
 				case "read":
 					t, err := OrcaRead(j.Handle, j.Lines)
+					res.Text = t
+					if err != nil {
+						res.OK, res.Err = false, err.Error()
+					}
+				case "claude":
+					t, err := RunClaude(j.Text, j.Tools, j.Secs)
 					res.Text = t
 					if err != nil {
 						res.OK, res.Err = false, err.Error()
