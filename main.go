@@ -32,6 +32,7 @@ type job struct {
 	Lines  int      `json:"lines,omitempty"`
 	Tools  []string `json:"tools,omitempty"`
 	Secs   int      `json:"secs,omitempty"`
+	Model  string   `json:"model,omitempty"`
 }
 type jobResult struct {
 	ID   string `json:"id"`
@@ -68,6 +69,17 @@ func main() {
 		fmt.Println("wappy-agent", version)
 	case "agent":
 		agentMain(os.Args[2:])
+	case "index":
+		if err := RunIndex(func(f string, a ...any) { fmt.Printf(f+"\n", a...) }); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(indexStats())
+	case "search":
+		out, err := Recall(strings.Join(os.Args[2:], " "))
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(out)
 	case "reply", "notify", "event":
 		cli(os.Args[1], os.Args[2:])
 	default:
@@ -146,6 +158,7 @@ func pair(server, code, name string) {
 }
 
 func run(cfg agentCfg) {
+	go indexLoop()
 	log.Printf("wappy-agent %s · «%s» → %s", version, cfg.Name, cfg.Server)
 	poll := &http.Client{Timeout: 40 * time.Second}
 	call := func(c *http.Client, method, path string, body any) ([]byte, int, error) {
@@ -210,8 +223,14 @@ func run(cfg agentCfg) {
 					if err != nil {
 						res.OK, res.Err = false, err.Error()
 					}
+				case "recall":
+					t, err := Recall(j.Text)
+					res.Text = t
+					if err != nil {
+						res.OK, res.Err = false, err.Error()
+					}
 				case "claude":
-					t, err := RunClaude(j.Text, j.Tools, j.Secs)
+					t, err := RunClaude(j.Text, j.Tools, j.Secs, j.Model)
 					res.Text = t
 					if err != nil {
 						res.OK, res.Err = false, err.Error()

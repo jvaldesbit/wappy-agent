@@ -66,3 +66,14 @@ Requiere `claude` en el PATH.
 | `POST /reply` `{dest,from?,text}` · `POST /notify` · `POST /event` | del agente hacia el dueño (usados por `wappy reply/notify/event`) |
 
 Licencia: MIT.
+
+
+## Índice local y operación `recall` (opcional)
+
+El cliente mantiene un índice de búsqueda local (SQLite FTS5) de las sesiones de Claude Code (`~/.claude/projects`) y de las carpetas
+`~/projects`, `~/Documents` y `~/Downloads`. Antes de indexar se redactan credenciales y se excluyen archivos con nombres sensibles
+(`.env`, `*credential*`, `*.pem`…). `wappy-agent index` lo actualiza; el servicio lo hace cada 30 minutos.
+
+La central solo puede **buscar**: la operación `{"op":"recall","text":"consulta"}` devuelve hasta 8 fragmentos
+(`source`, `project`, `path`, `when`, `text`), nunca navega por el disco. La operación `claude` acepta además `model`
+(alias o id de modelo); sin herramientas no carga ningún servidor MCP, y siempre se ejecuta con `--no-session-persistence`.

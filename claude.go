@@ -11,14 +11,21 @@ import (
 	"time"
 )
 
+var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 var toolRe = regexp.MustCompile(`^mcp__[A-Za-z0-9_.-]+(__[A-Za-z0-9_.*-]+)?$`)
 
 // RunClaude ejecuta `claude -p` en esta máquina con SOLO las herramientas MCP indicadas.
 // Las herramientas de sistema (Bash, escritura de ficheros…) están siempre prohibidas, así que
 // una central comprometida no puede usar esta operación para ejecutar comandos en el equipo.
-func RunClaude(prompt string, tools []string, secs int) (string, error) {
-	if len(tools) == 0 || len(tools) > 30 {
+//
+// model es opcional (alias como «haiku» o un id de modelo). Sin herramientas (tools vacío) la ejecución no carga
+// ningún servidor MCP: sirve para tareas de solo texto, como clasificar o redactar.
+func RunClaude(prompt string, tools []string, secs int, model string) (string, error) {
+	if len(tools) > 30 {
 		return "", fmt.Errorf("herramientas inválidas")
+	}
+	if model != "" && !modelRe.MatchString(model) {
+		return "", fmt.Errorf("modelo no permitido: %q", model)
 	}
 	for _, t := range tools {
 		if !toolRe.MatchString(t) {
@@ -36,9 +43,17 @@ func RunClaude(prompt string, tools []string, secs int) (string, error) {
 	defer cancel()
 	dir, _ := os.MkdirTemp("", "wappy-claude-")
 	defer os.RemoveAll(dir)
-	cmd := exec.CommandContext(ctx, bin, "-p", "--output-format", "json",
-		"--allowedTools", strings.Join(tools, ","),
-		"--disallowedTools", "Bash,Write,Edit,NotebookEdit,WebFetch,WebSearch")
+	args := []string{"-p", "--output-format", "json", "--no-session-persistence"}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	if len(tools) > 0 {
+		args = append(args, "--allowedTools", strings.Join(tools, ","))
+	} else {
+		args = append(args, "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`)
+	}
+	args = append(args, "--disallowedTools", "Bash,Write,Edit,NotebookEdit,WebFetch,WebSearch")
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(prompt)
 	var out, eb bytes.Buffer
