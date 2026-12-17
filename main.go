@@ -45,6 +45,9 @@ type agentCfg struct {
 	Server string `json:"server"`
 	Token  string `json:"token"`
 	Name   string `json:"name"`
+	// Operación "pr" (opcional): workspace de Bitbucket Cloud y repos autorizados. Vacío = desactivada.
+	PRWorkspace string   `json:"pr_workspace,omitempty"`
+	PRRepos     []string `json:"pr_repos,omitempty"`
 }
 
 func agentCfgPath() string {
@@ -69,6 +72,20 @@ func main() {
 		fmt.Println("wappy-agent", version)
 	case "agent":
 		agentMain(os.Args[2:])
+	case "pr": // wappy-agent pr info <repo> <n>  (solo lectura; aprobar solo lo hace la central)
+		if len(os.Args) != 5 || os.Args[2] != "info" {
+			log.Fatal("uso: wappy-agent pr info <repo> <n>")
+		}
+		var cfg agentCfg
+		b, _ := os.ReadFile(agentCfgPath())
+		_ = json.Unmarshal(b, &cfg)
+		n := 0
+		fmt.Sscan(os.Args[4], &n)
+		t, err := RunPR(cfg, fmt.Sprintf(`{"action":"info","repo":%q,"id":%d}`, os.Args[3], n))
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(t)
 	case "index":
 		if err := RunIndex(func(f string, a ...any) { fmt.Printf(f+"\n", a...) }); err != nil {
 			log.Fatal(err)
@@ -150,12 +167,15 @@ func pair(server, code, name string) {
 		log.Fatal("respuesta inesperada de la central")
 	}
 	_ = os.MkdirAll(filepath.Dir(agentCfgPath()), 0o700)
-	cb, _ := json.Marshal(agentCfg{server, out.Token, name})
+	cb, _ := json.Marshal(agentCfg{Server: server, Token: out.Token, Name: name})
 	if err := os.WriteFile(agentCfgPath(), cb, 0o600); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("emparejado. Configuración en", agentCfgPath(), "— ahora ejecuta: wappy agent")
 }
+
+// Tope de trabajos simultáneos: 3 pesados (con herramientas o revisión de PR) y 6 ligeros.
+var heavy, light = make(chan struct{}, 3), make(chan struct{}, 6)
 
 func run(cfg agentCfg) {
 	go indexLoop()
@@ -229,8 +249,23 @@ func run(cfg agentCfg) {
 					if err != nil {
 						res.OK, res.Err = false, err.Error()
 					}
+				case "pr":
+					heavy <- struct{}{}
+					t, err := RunPR(cfg, j.Text)
+					<-heavy
+					res.Text = t
+					if err != nil {
+						res.OK, res.Err = false, err.Error()
+					}
 				case "claude":
+					// dos carriles: lo ligero (sin herramientas, p. ej. clasificar con un modelo barato) no espera a lo pesado
+					lane := heavy
+					if len(j.Tools) == 0 {
+						lane = light
+					}
+					lane <- struct{}{}
 					t, err := RunClaude(j.Text, j.Tools, j.Secs, j.Model)
+					<-lane
 					res.Text = t
 					if err != nil {
 						res.OK, res.Err = false, err.Error()
