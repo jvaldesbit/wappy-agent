@@ -9,7 +9,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -44,8 +46,25 @@ type prInfo struct {
 	ClaudeMD    string   `json:"claudeMd"`
 }
 
+// bktBin localiza bkt: el servicio de systemd no siempre tiene ~/go/bin en el PATH.
+func bktBin() string {
+	if p, err := exec.LookPath("bkt"); err == nil {
+		return p
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		for _, d := range []string{"go/bin", ".local/bin", "bin"} {
+			if p := filepath.Join(h, d, "bkt"); fileExists(p) {
+				return p
+			}
+		}
+	}
+	return "bkt"
+}
+
+func fileExists(p string) bool { st, err := os.Stat(p); return err == nil && !st.IsDir() }
+
 func bkt(args ...string) ([]byte, error) {
-	cmd := exec.Command("bkt", args...)
+	cmd := exec.Command(bktBin(), args...)
 	done := make(chan struct{})
 	var out []byte
 	var err error
@@ -98,7 +117,7 @@ func prGet(cfg agentCfg, r prReq) (*prInfo, error) {
 	}
 	b, err := bkt("api", base)
 	if err != nil || json.Unmarshal(b, &pr) != nil || pr.Title == "" && pr.State == "" {
-		return nil, fmt.Errorf("no pude leer el PR: %s", clipS(string(b), 160))
+		return nil, fmt.Errorf("no pude leer el PR: %s %v", clipS(string(b), 160), err)
 	}
 	var me struct{ Uuid string }
 	if b, err := bkt("api", "/user"); err != nil || json.Unmarshal(b, &me) != nil || me.Uuid == "" {
